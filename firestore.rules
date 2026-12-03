@@ -1,0 +1,401 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Hardened Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function hasActiveUserParent(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId)) &&
+        get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isStringList(val, maxItems) {
+      return val is list && val.size() <= maxItems && (val.size() == 0 || val[0] is string);
+    }
+
+    function isIntList(val, maxItems) {
+      return val is list && val.size() <= maxItems && (val.size() == 0 || val[0] is int);
+    }
+
+    function isMapList(val, maxItems) {
+      return val is list && val.size() <= maxItems && (val.size() == 0 || val[0] is map);
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserPublicProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'photoURL', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == userId &&
+        data.uid == request.auth.uid &&
+        isBoundedString(data.displayName, 1, 120) &&
+        (!('photoURL' in data) || data.photoURL == null || isBoundedString(data.photoURL, 0, 500)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == userId &&
+        data.uid == request.auth.uid &&
+        isBoundedString(data.email, 3, 254) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLocationMap(loc) {
+      return loc is map &&
+        loc.keys().hasAll(['country', 'state', 'city', 'area', 'street']) &&
+        loc.keys().hasOnly([
+          'country',
+          'state',
+          'city',
+          'area',
+          'street',
+          'latitude',
+          'longitude',
+          'accuracyMeters',
+          'detectedViaGps',
+          'formattedAddress'
+        ]) &&
+        isBoundedString(loc.country, 0, 120) &&
+        isBoundedString(loc.state, 0, 120) &&
+        isBoundedString(loc.city, 0, 120) &&
+        isBoundedString(loc.area, 0, 160) &&
+        isBoundedString(loc.street, 0, 240) &&
+        (!('formattedAddress' in loc) || loc.formattedAddress == null || isBoundedString(loc.formattedAddress, 0, 400)) &&
+        (!('detectedViaGps' in loc) || loc.detectedViaGps is bool) &&
+        (!('latitude' in loc) || loc.latitude == null || loc.latitude is number) &&
+        (!('longitude' in loc) || loc.longitude == null || loc.longitude is number) &&
+        (!('accuracyMeters' in loc) || loc.accuracyMeters == null || loc.accuracyMeters is number);
+    }
+
+    function isValidEightQuestionsMap(eq) {
+      return eq is map &&
+        eq.keys().hasAll([
+          'whatIsHappening',
+          'whyMightItBeHappening',
+          'conditionsPresent',
+          'possibleDangers',
+          'whoOrWhatAffected',
+          'whatToDo',
+          'whatToAvoid',
+          'additionalInfoNeeded'
+        ]) &&
+        eq.keys().hasOnly([
+          'whatIsHappening',
+          'whyMightItBeHappening',
+          'conditionsPresent',
+          'possibleDangers',
+          'whoOrWhatAffected',
+          'whatToDo',
+          'whatToAvoid',
+          'additionalInfoNeeded'
+        ]) &&
+        isBoundedString(eq.whatIsHappening, 0, 2500) &&
+        isBoundedString(eq.whyMightItBeHappening, 0, 2500) &&
+        isStringList(eq.conditionsPresent, 12) &&
+        isStringList(eq.possibleDangers, 12) &&
+        isStringList(eq.whoOrWhatAffected, 12) &&
+        isStringList(eq.whatToDo, 12) &&
+        isStringList(eq.whatToAvoid, 12) &&
+        isStringList(eq.additionalInfoNeeded, 12);
+    }
+
+    function isValidEpistemicMap(ep) {
+      return ep is map &&
+        ep.keys().hasAll(['verifiedFacts', 'assumptions', 'aiPredictions']) &&
+        ep.keys().hasOnly(['verifiedFacts', 'assumptions', 'aiPredictions']) &&
+        isMapList(ep.verifiedFacts, 12) &&
+        isMapList(ep.assumptions, 12) &&
+        isMapList(ep.aiPredictions, 12);
+    }
+
+    function isValidDangerPredictionMap(dp) {
+      return dp is map &&
+        dp.keys().hasAll([
+          'riskLevel',
+          'classificationDefinition',
+          'riskDescription',
+          'supportingEvidence',
+          'possibleConsequences',
+          'recommendedPrecautions',
+          'aiConfidencePercent',
+          'aiConfidenceLabel',
+          'confidenceRationale',
+          'historicalComparison',
+          'unusualChangesDetected'
+        ]) &&
+        dp.keys().hasOnly([
+          'riskLevel',
+          'classificationDefinition',
+          'riskDescription',
+          'supportingEvidence',
+          'possibleConsequences',
+          'recommendedPrecautions',
+          'aiConfidencePercent',
+          'aiConfidenceLabel',
+          'confidenceRationale',
+          'historicalComparison',
+          'unusualChangesDetected'
+        ]) &&
+        dp.riskLevel in ['LOW RISK', 'MEDIUM RISK', 'HIGH RISK'] &&
+        isBoundedString(dp.classificationDefinition, 1, 500) &&
+        isBoundedString(dp.riskDescription, 0, 2500) &&
+        isStringList(dp.supportingEvidence, 12) &&
+        isStringList(dp.possibleConsequences, 12) &&
+        isStringList(dp.recommendedPrecautions, 12) &&
+        dp.aiConfidencePercent is number &&
+        dp.aiConfidencePercent >= 0 &&
+        dp.aiConfidencePercent <= 100 &&
+        dp.aiConfidenceLabel in ['Low', 'Moderate', 'High'] &&
+        isBoundedString(dp.confidenceRationale, 0, 1500) &&
+        isBoundedString(dp.historicalComparison, 0, 2000) &&
+        isStringList(dp.unusualChangesDetected, 12);
+    }
+
+    function isValidAreaIntelMap(ai) {
+      return ai is map &&
+        ai.keys().hasAll([
+          'areaClassification',
+          'geographicalProfile',
+          'terrainAndDrainageNotes',
+          'infrastructureVulnerabilities',
+          'localPreparednessContext'
+        ]) &&
+        ai.keys().hasOnly([
+          'areaClassification',
+          'geographicalProfile',
+          'terrainAndDrainageNotes',
+          'infrastructureVulnerabilities',
+          'localPreparednessContext'
+        ]) &&
+        isBoundedString(ai.areaClassification, 0, 300) &&
+        isBoundedString(ai.geographicalProfile, 0, 2500) &&
+        isBoundedString(ai.terrainAndDrainageNotes, 0, 2500) &&
+        isStringList(ai.infrastructureVulnerabilities, 12) &&
+        isBoundedString(ai.localPreparednessContext, 0, 2500);
+    }
+
+    function isValidTelemetryMap(t) {
+      return t is map &&
+        t.keys().hasOnly([
+          'geocoded',
+          'elevation',
+          'weather',
+          'weatherAlerts',
+          'airQuality',
+          'saferPlaces',
+          'apiErrors',
+          'quotaExceeded'
+        ]);
+    }
+
+    function isValidSituationReport(data, userId, situationId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'status',
+          'createdAt',
+          'updatedAt',
+          'createdAtIso',
+          'title',
+          'category',
+          'safetyStatus',
+          'locationSafetySummary',
+          'overviewSummary',
+          'userDescription',
+          'location',
+          'attachmentNames',
+          'completedSteps',
+          'eightQuestions',
+          'epistemicBreakdown',
+          'dangerPrediction',
+          'areaIntelligence',
+          'recommendedSaferLocations',
+          'intelligentSuggestions',
+          'actionPlan',
+          'groundingSources'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'status',
+          'createdAt',
+          'updatedAt',
+          'createdAtIso',
+          'title',
+          'category',
+          'safetyStatus',
+          'locationSafetySummary',
+          'overviewSummary',
+          'userDescription',
+          'location',
+          'attachmentNames',
+          'completedSteps',
+          'eightQuestions',
+          'epistemicBreakdown',
+          'dangerPrediction',
+          'areaIntelligence',
+          'recommendedSaferLocations',
+          'intelligentSuggestions',
+          'actionPlan',
+          'groundingSources',
+          'areaTelemetry'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == situationId &&
+        isValidId(data.ownerId) &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        data.status in ['active', 'archived'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        isBoundedString(data.createdAtIso, 1, 40) &&
+        isBoundedString(data.title, 1, 240) &&
+        isBoundedString(data.category, 1, 80) &&
+        data.safetyStatus in [
+          'SAFE / LOW RISK',
+          'POTENTIALLY UNSAFE',
+          'UNSAFE — IMMEDIATE CAUTION'
+        ] &&
+        isBoundedString(data.locationSafetySummary, 0, 2000) &&
+        isBoundedString(data.overviewSummary, 0, 3000) &&
+        isBoundedString(data.userDescription, 0, 4000) &&
+        isValidLocationMap(data.location) &&
+        isStringList(data.attachmentNames, 5) &&
+        isIntList(data.completedSteps, 20) &&
+        isValidEightQuestionsMap(data.eightQuestions) &&
+        isValidEpistemicMap(data.epistemicBreakdown) &&
+        isValidDangerPredictionMap(data.dangerPrediction) &&
+        isValidAreaIntelMap(data.areaIntelligence) &&
+        isMapList(data.recommendedSaferLocations, 8) &&
+        isMapList(data.intelligentSuggestions, 8) &&
+        isMapList(data.actionPlan, 12) &&
+        isMapList(data.groundingSources, 15) &&
+        (!('areaTelemetry' in data) || data.areaTelemetry == null || isValidTelemetryMap(data.areaTelemetry));
+    }
+
+    // --- Collection Rules ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isVerifiedOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId) &&
+        isVerifiedOwner(userId) &&
+        isValidUserPublicProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) &&
+        isVerifiedOwner(userId) &&
+        isValidUserPublicProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']);
+      allow delete: if false;
+
+      // Isolated PII subcollection
+      match /private/{docId} {
+        allow get: if isValidId(userId) &&
+          isValidId(docId) &&
+          docId == 'info' &&
+          isVerifiedOwner(userId);
+        allow list: if false;
+        allow create: if isValidId(userId) &&
+          isValidId(docId) &&
+          docId == 'info' &&
+          isVerifiedOwner(userId) &&
+          isValidUserPrivateInfo(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          hasActiveUserParent(userId);
+        allow update: if isValidId(userId) &&
+          isValidId(docId) &&
+          docId == 'info' &&
+          isVerifiedOwner(userId) &&
+          isValidUserPrivateInfo(incoming(), userId) &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']) &&
+          hasActiveUserParent(userId);
+        allow delete: if false;
+      }
+
+      // Per-user Situation Intelligence Reports
+      match /situations/{situationId} {
+        allow get: if isValidId(userId) &&
+          isValidId(situationId) &&
+          isVerifiedOwner(userId) &&
+          existing().ownerId == request.auth.uid &&
+          hasActiveUserParent(userId);
+        allow list: if isValidId(userId) &&
+          isVerifiedOwner(userId) &&
+          existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) &&
+          isValidId(situationId) &&
+          isVerifiedOwner(userId) &&
+          isValidSituationReport(incoming(), userId, situationId) &&
+          incoming().status == 'active' &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          hasActiveUserParent(userId);
+        allow update: if isValidId(userId) &&
+          isValidId(situationId) &&
+          isVerifiedOwner(userId) &&
+          isValidSituationReport(incoming(), userId, situationId) &&
+          existing().status != 'archived' &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          hasActiveUserParent(userId) &&
+          (
+            (incoming().status == 'active' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['completedSteps', 'updatedAt'])) ||
+            (incoming().status == 'archived' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          );
+        allow delete: if isValidId(userId) &&
+          isValidId(situationId) &&
+          isVerifiedOwner(userId) &&
+          existing().ownerId == request.auth.uid &&
+          hasActiveUserParent(userId);
+      }
+    }
+  }
+}

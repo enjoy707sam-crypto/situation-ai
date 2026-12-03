@@ -1,0 +1,203 @@
+{
+  "entities": {
+    "UserPublicProfile": {
+      "title": "User Public Profile",
+      "description": "Non-PII user identity record used as the parent ownership gate for user situation reports.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "User Private Info",
+      "description": "Isolated PII storage for authenticated user email and account metadata.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "createdAt", "updatedAt"]
+    },
+    "SituationReport": {
+      "title": "Situation Report",
+      "description": "Location-based safety assessment, 8-point intelligence analysis, danger prediction, nearby safer places, and action checklist owned by a verified user.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "archived"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAtIso": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "safetyStatus": {
+          "type": "string",
+          "enum": [
+            "SAFE / LOW RISK",
+            "POTENTIALLY UNSAFE",
+            "UNSAFE — IMMEDIATE CAUTION"
+          ]
+        },
+        "locationSafetySummary": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "overviewSummary": {
+          "type": "string",
+          "maxLength": 3000
+        },
+        "userDescription": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "location": {
+          "type": "object"
+        },
+        "attachmentNames": {
+          "type": "array"
+        },
+        "completedSteps": {
+          "type": "array"
+        },
+        "eightQuestions": {
+          "type": "object"
+        },
+        "epistemicBreakdown": {
+          "type": "object"
+        },
+        "dangerPrediction": {
+          "type": "object"
+        },
+        "areaIntelligence": {
+          "type": "object"
+        },
+        "recommendedSaferLocations": {
+          "type": "array"
+        },
+        "intelligentSuggestions": {
+          "type": "array"
+        },
+        "actionPlan": {
+          "type": "array"
+        },
+        "groundingSources": {
+          "type": "array"
+        },
+        "areaTelemetry": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "status",
+        "createdAt",
+        "updatedAt",
+        "createdAtIso",
+        "title",
+        "category",
+        "safetyStatus",
+        "locationSafetySummary",
+        "overviewSummary",
+        "userDescription",
+        "location",
+        "attachmentNames",
+        "completedSteps",
+        "eightQuestions",
+        "epistemicBreakdown",
+        "dangerPrediction",
+        "areaIntelligence",
+        "recommendedSaferLocations",
+        "intelligentSuggestions",
+        "actionPlan",
+        "groundingSources"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublicProfile" },
+      "description": "Authenticated user identity document acting as parent Master Gate for owned situation reports."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Strictly owner-restricted PII subcollection storing user email."
+    },
+    "/users/{userId}/situations/{situationId}": {
+      "schema": { "$ref": "#/entities/SituationReport" },
+      "description": "Per-user persisted SITUATION AI safety intelligence reports and checklist progress."
+    }
+  }
+}
